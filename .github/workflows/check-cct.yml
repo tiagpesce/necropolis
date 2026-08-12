@@ -1,0 +1,42 @@
+name: Monitor CCT Mediador
+
+on:
+  schedule:
+    # 09:00 America/Sao_Paulo (UTC-3) = 12:00 UTC. Ano inteiro, todo dia, sem gate de temporada.
+    - cron: "0 12 * * *"
+  workflow_dispatch:
+    inputs:
+      test_mode:
+        description: "Rodar em modo teste (dispara alerta falso, nao consulta o MTE)"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Rodar verificacao
+        env:
+          CCT_TEST_MODE: ${{ github.event.inputs.test_mode || 'false' }}
+          CCT_UF: "SC"
+          CCT_ANO: "2027"
+          CCT_BASE: "2001"
+          CCT_RANGE: "250"
+          CCT_CNPJ_ALVO: "06.037.567/0001-19"
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
+        run: python check_cct.py
