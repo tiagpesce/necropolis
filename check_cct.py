@@ -39,6 +39,20 @@ INSCRICAO DE E-MAIL (opt-in via GitHub Issues):
   no Actions - nao precisa configurar nada) e extrai os e-mails validos do
   corpo de cada issue. O endereco fixo em ALERT_EMAIL_TO sempre recebe
   tambem, mesmo sem abrir issue.
+
+DEDUPLICACAO DE ALERTA (carimbo via GitHub Issues):
+  O scan roda todo dia e re-varre a mesma faixa - sem estado, o mesmo
+  registro encontrado seria alertado de novo a cada execucao, pra sempre.
+  Pra evitar isso, ao achar o match o script cria uma issue-marcador
+  "[alerta-enviado] CCT {ano}" (label "alerta-enviado"). Toda execucao
+  futura checa essa issue ANTES de varrer; se ela existir (aberta ou
+  fechada), o scan e pulado inteiro - ja foi avisado, nada a fazer.
+
+MATCH POR CNPJ (OR entre multiplos):
+  CCT_CNPJ_ALVO aceita uma lista separada por virgula. O registro pode
+  citar qualquer um dos CNPJs ligados ao sindicato (nao da pra saber de
+  antemao qual vai aparecer no resumo) - o alerta dispara se QUALQUER um
+  dos CNPJs configurados aparecer no texto do resumo.
 """
 
 import os
@@ -60,7 +74,11 @@ UF = os.environ.get("CCT_UF", "SC")
 ANO_ALVO = os.environ.get("CCT_ANO", "2027")
 BASE_NUM = int(os.environ.get("CCT_BASE", "2001"))
 RANGE_JANELA = int(os.environ.get("CCT_RANGE", "250"))  # +/- ao redor de BASE_NUM
-CNPJ_ALVO = os.environ.get("CCT_CNPJ_ALVO", "06.037.567/0001-19")
+CNPJS_ALVO = [
+    c.strip()
+    for c in os.environ.get("CCT_CNPJ_ALVO", "06.037.567/0001-19,84.714.237/0001-24").split(",")
+    if c.strip()
+]
 
 TEST_MODE = os.environ.get("CCT_TEST_MODE", "").strip().lower() in ("1", "true", "yes")
 
@@ -98,6 +116,68 @@ def buscar_inscritos_via_issues():
         for m in EMAIL_REGEX.findall(corpo):
             emails.add(m.strip())
     return sorted(emails)
+
+
+def _titulo_marcador(ano):
+    return f"[alerta-enviado] CCT {ano}"
+
+
+def ja_alertado(ano):
+    """Checa se ja existe a issue-marcador pra esse ano (aberta ou fechada)."""
+    if not GITHUB_TOKEN or not GITHUB_REPOSITORY:
+        print("[warn] GITHUB_TOKEN/GITHUB_REPOSITORY ausentes, nao da pra checar dedupe - varrendo mesmo assim", file=sys.stderr)
+        return False
+    titulo = _titulo_marcador(ano)
+    url = f"https://api.github.com/repos/{GITHUB_REPOSITORY}/issues?labels=alerta-enviado&state=all&per_page=100"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Authorization": f"Bearer {GITHUB_TOKEN}",
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "cct-monitor/1.0",
+        },
+    )
+    try:
+        resp = urllib.request.urlopen(req, timeout=20)
+        issues = json.loads(resp.read().decode("utf-8"))
+    except Exception as e:
+        print(f"[warn] falha ao checar issue-marcador: {e}", file=sys.stderr)
+        return False
+
+    for issue in issues:
+        if issue.get("title") == titulo:
+            print(f"[info] CCT {ano} ja foi alertada (issue #{issue.get('number')}), nada a fazer")
+            return True
+    return False
+
+
+def marcar_alertado(ano, numero_registro, nr_solicitacao):
+    """Cria a issue-marcador pra nao alertar de novo nas proximas execucoes."""
+    if not GITHUB_TOKEN or not GITHUB_REPOSITORY:
+        print("[warn] GITHUB_TOKEN/GITHUB_REPOSITORY ausentes, nao da pra marcar dedupe", file=sys.stderr)
+        return
+    url = f"https://api.github.com/repos/{GITHUB_REPOSITORY}/issues"
+    payload = json.dumps({
+        "title": _titulo_marcador(ano),
+        "body": f"Alerta ja disparado para o registro {numero_registro} (solicitacao {nr_solicitacao}). Esta issue existe so como carimbo de deduplicacao - nao precisa fazer nada com ela.",
+        "labels": ["alerta-enviado"],
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {GITHUB_TOKEN}",
+            "Accept": "application/vnd.github+json",
+            "Content-Type": "application/json",
+            "User-Agent": "cct-monitor/1.0",
+        },
+    )
+    try:
+        urllib.request.urlopen(req, timeout=20)
+        print("[ok] issue-marcador de dedupe criada")
+    except Exception as e:
+        print(f"[warn] falha ao criar issue-marcador: {e}", file=sys.stderr)
 
 
 def nova_sessao():
@@ -232,6 +312,9 @@ def modo_teste():
 
 
 def modo_real():
+    if ja_alertado(ANO_ALVO):
+        return
+
     session_cookie = nova_sessao()
     inicio = max(1, BASE_NUM - RANGE_JANELA)
     fim = BASE_NUM + RANGE_JANELA
@@ -251,13 +334,15 @@ def modo_real():
 
         achados += 1
         resumo = buscar_resumo_texto(nr_solicitacao, session_cookie)
-        if CNPJ_ALVO in resumo:
-            print(f"[MATCH] {numero} -> solicitacao {nr_solicitacao} contem o CNPJ alvo!")
+        if any(cnpj in resumo for cnpj in CNPJS_ALVO):
+            print(f"[MATCH] {numero} -> solicitacao {nr_solicitacao} contem um dos CNPJs alvo!")
             disparar_alerta(numero, nr_solicitacao, teste=False)
+            marcar_alertado(ANO_ALVO, numero, nr_solicitacao)
+            break
         else:
             print(f"[existe, mas nao e o nosso] {numero} -> {nr_solicitacao}")
 
-    print(f"Fim da varredura. {achados} registro(s) existente(s) nesta faixa, checados contra o CNPJ alvo.")
+    print(f"Fim da varredura. {achados} registro(s) existente(s) nesta faixa, checados contra os CNPJs alvo.")
 
 
 def main():

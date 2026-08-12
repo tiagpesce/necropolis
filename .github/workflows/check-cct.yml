@@ -16,7 +16,7 @@ on:
           - "true"
 
 permissions:
-  issues: read
+  issues: write
 
 jobs:
   check:
@@ -35,7 +35,7 @@ jobs:
           CCT_ANO: "2027"
           CCT_BASE: "2001"
           CCT_RANGE: "250"
-          CCT_CNPJ_ALVO: "06.037.567/0001-19"
+          CCT_CNPJ_ALVO: "06.037.567/0001-19,84.714.237/0001-24"
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}

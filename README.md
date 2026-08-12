@@ -44,8 +44,21 @@ mês. Por isso o script:
 - Roda **todo dia, o ano inteiro**, sem filtro de temporada — "martelo burro"
   de propósito, pra nunca falhar por suposição errada de quando a janela
   "deveria" abrir
-- Pra cada número que existir na faixa, busca o resumo e confere se o CNPJ do
-  sindicato aparece no texto — só dispara alerta nesse caso
+- Pra cada número que existir na faixa, busca o resumo e confere se
+  **qualquer um** dos CNPJs configurados (separados por vírgula em
+  `CCT_CNPJ_ALVO`) aparece no texto — não dá pra saber de antemão qual dos
+  CNPJs ligados ao sindicato vai ser citado no registro, então é OR entre
+  eles, não um fixo
+
+### Deduplicação (não repetir o alerta todo dia)
+
+O scan roda diariamente e re-varreria a mesma faixa pra sempre — sem
+controle, o mesmo registro achado seria realertado todo dia depois de
+encontrado. Pra evitar isso, ao achar o match o script cria uma issue
+`[alerta-enviado] CCT {ano}` (label `alerta-enviado`) neste repositório.
+Toda execução futura checa essa issue **antes** de varrer; se ela existir
+(aberta ou fechada), o scan é pulado — já foi avisado. Essa issue é só um
+carimbo de estado, não precisa fazer nada com ela.
 
 ## Arquivos
 
@@ -136,7 +149,7 @@ define como `0`/`false`).
 | `CCT_ANO` | `2027` | ano alvo da busca |
 | `CCT_BASE` | `2001` | centro da faixa de números escaneada |
 | `CCT_RANGE` | `250` | quantos números pra cada lado de `CCT_BASE` (faixa total = `2*RANGE+1`) |
-| `CCT_CNPJ_ALVO` | `06.037.567/0001-19` | CNPJ do sindicato que dispara o alerta |
+| `CCT_CNPJ_ALVO` | `06.037.567/0001-19,84.714.237/0001-24` | CNPJ(s) do sindicato que disparam o alerta (separados por vírgula, é OR — qualquer um que aparecer no resumo dispara) |
 | `CCT_TEST_MODE` | (vazio) | `1`/`true`/`yes` ativa o modo teste |
 
 ## Limitações conhecidas
