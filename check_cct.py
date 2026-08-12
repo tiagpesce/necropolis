@@ -52,7 +52,7 @@ BASE_NUM = int(os.environ.get("CCT_BASE", "2001"))
 RANGE_JANELA = int(os.environ.get("CCT_RANGE", "250"))  # +/- ao redor de BASE_NUM
 CNPJ_ALVO = os.environ.get("CCT_CNPJ_ALVO", "06.037.567/0001-19")
 
-TEST_MODE = os.environ.get("CCT_TEST_MODE") == "1"
+TEST_MODE = os.environ.get("CCT_TEST_MODE", "").strip().lower() in ("1", "true", "yes")
 
 HEADERS_BASE = {"User-Agent": "Mozilla/5.0 (compatible; cct-monitor/1.0)"}
 
