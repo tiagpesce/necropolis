@@ -71,6 +71,24 @@ Em `Settings > Secrets and variables > Actions` deste repositório:
 | `SMTP_PASSWORD` | senha de app (16 caracteres, gerada em `myaccount.google.com/apppasswords`, exige verificação em 2 etapas ativa) |
 | `ALERT_EMAIL_TO` | `marketing@strokmatic.com` |
 
+## Como mais gente pode receber o alerta
+
+**Push (ntfy)**: já é auto-serviço. Basta compartilhar o nome do tópico
+(`cct-sindicato-atacadistas-99fgtp4`) — quem instalar o app ntfy e assinar
+esse tópico recebe, sem precisar de conta nem acesso a este repositório.
+
+**E-mail**: opt-in via **GitHub Issue**, sem site externo nem Google Forms:
+
+1. Abre uma issue neste repositório usando o template
+   ["Inscrever no alerta de CCT"](../../issues/new?template=inscricao-alerta.yml)
+2. Preenche o e-mail e envia
+3. Pronto — na próxima execução do monitor (todo dia, 09h), esse e-mail já
+   entra na lista de destinatários automaticamente
+
+O script lê todas as issues abertas com a label `alerta-cct` antes de cada
+alerta e extrai os e-mails do corpo. Não precisa editar secret nem pedir pra
+mim. Exige apenas ter uma conta GitHub (gratuita) pra abrir a issue.
+
 ## Rodar um teste manual
 
 O teste dispara um alerta **falso** (dados inventados) pelos mesmos canais

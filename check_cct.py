@@ -30,9 +30,19 @@ MODO TESTE:
   CCT_TEST_MODE=1 pula a consulta real e dispara um alerta FALSO (dados
   inventados) pelos mesmos canais (ntfy/e-mail), so pra validar que o
   pipeline (secrets, GitHub Actions, entrega) esta funcionando.
+
+INSCRICAO DE E-MAIL (opt-in via GitHub Issues):
+  Quem quiser receber o alerta abre uma issue neste repo usando o template
+  ".github/ISSUE_TEMPLATE/inscricao-alerta.yml" (label "alerta-cct") com o
+  proprio e-mail. Antes de mandar qualquer alerta, o script busca todas as
+  issues abertas com essa label via API do GitHub (GITHUB_TOKEN, automatico
+  no Actions - nao precisa configurar nada) e extrai os e-mails validos do
+  corpo de cada issue. O endereco fixo em ALERT_EMAIL_TO sempre recebe
+  tambem, mesmo sem abrir issue.
 """
 
 import os
+import re
 import sys
 import json
 import smtplib
@@ -55,6 +65,39 @@ CNPJ_ALVO = os.environ.get("CCT_CNPJ_ALVO", "06.037.567/0001-19")
 TEST_MODE = os.environ.get("CCT_TEST_MODE", "").strip().lower() in ("1", "true", "yes")
 
 HEADERS_BASE = {"User-Agent": "Mozilla/5.0 (compatible; cct-monitor/1.0)"}
+
+GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN")
+GITHUB_REPOSITORY = os.environ.get("GITHUB_REPOSITORY")  # "dono/repo", setado automaticamente no Actions
+EMAIL_REGEX = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+
+
+def buscar_inscritos_via_issues():
+    """Le e-mails das issues abertas com label 'alerta-cct'. Retorna lista (pode ser vazia)."""
+    if not GITHUB_TOKEN or not GITHUB_REPOSITORY:
+        print("[warn] GITHUB_TOKEN/GITHUB_REPOSITORY ausentes, pulando lista de inscritos", file=sys.stderr)
+        return []
+    url = f"https://api.github.com/repos/{GITHUB_REPOSITORY}/issues?labels=alerta-cct&state=open&per_page=100"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Authorization": f"Bearer {GITHUB_TOKEN}",
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "cct-monitor/1.0",
+        },
+    )
+    try:
+        resp = urllib.request.urlopen(req, timeout=20)
+        issues = json.loads(resp.read().decode("utf-8"))
+    except Exception as e:
+        print(f"[warn] falha ao listar issues de inscricao: {e}", file=sys.stderr)
+        return []
+
+    emails = set()
+    for issue in issues:
+        corpo = issue.get("body") or ""
+        for m in EMAIL_REGEX.findall(corpo):
+            emails.add(m.strip())
+    return sorted(emails)
 
 
 def nova_sessao():
@@ -145,10 +188,16 @@ def alertar_email(numero_registro, nr_solicitacao, teste=False):
     port = int(os.environ.get("SMTP_PORT", "587"))
     user = os.environ.get("SMTP_USER")
     password = os.environ.get("SMTP_PASSWORD")
-    dest = os.environ.get("ALERT_EMAIL_TO")
-    if not all([host, user, password, dest]):
+    dest_fixo = os.environ.get("ALERT_EMAIL_TO")
+    if not all([host, user, password, dest_fixo]):
         print("[warn] SMTP nao configurado (host/user/password/dest), pulando e-mail", file=sys.stderr)
         return
+
+    inscritos = buscar_inscritos_via_issues()
+    destinatarios = sorted(set([dest_fixo] + inscritos))
+    if inscritos:
+        print(f"[info] {len(inscritos)} inscrito(s) via issue, {len(destinatarios)} destinatario(s) no total")
+
     prefixo = "[TESTE] " if teste else ""
     body = (
         f"{prefixo}O registro {numero_registro} apareceu no Mediador (numero da solicitacao: {nr_solicitacao}).\n\n"
@@ -158,13 +207,13 @@ def alertar_email(numero_registro, nr_solicitacao, teste=False):
     msg = MIMEText(body, "plain", "utf-8")
     msg["Subject"] = f"{prefixo}URGENTE: CCT publicada no Mediador - 10 dias para renuncia"
     msg["From"] = user
-    msg["To"] = dest
+    msg["To"] = dest_fixo
     try:
         with smtplib.SMTP(host, port, timeout=20) as server:
             server.starttls()
             server.login(user, password)
-            server.sendmail(user, [dest], msg.as_string())
-        print("[ok] e-mail enviado")
+            server.sendmail(user, destinatarios, msg.as_string())
+        print(f"[ok] e-mail enviado para {len(destinatarios)} destinatario(s)")
     except Exception as e:
         print(f"[warn] falha ao enviar e-mail: {e}", file=sys.stderr)
 

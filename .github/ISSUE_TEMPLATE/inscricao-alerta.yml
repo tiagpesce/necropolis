@@ -1,0 +1,20 @@
+name: Inscrever no alerta de CCT
+description: Receber e-mail quando a proxima Convencao/Acordo Coletivo do Sindicato do Comercio Atacadista for registrada no Mediador
+title: "[inscricao] "
+labels:
+  - alerta-cct
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Preencher e enviar. Nenhuma acao manual necessaria depois disso -
+        o e-mail cadastrado aqui entra automaticamente na lista de alerta
+        na proxima execucao do monitor (todo dia, 09h de Brasilia).
+  - type: input
+    id: email
+    attributes:
+      label: E-mail
+      description: Endereco que vai receber o alerta
+      placeholder: seunome@exemplo.com
+    validations:
+      required: true
